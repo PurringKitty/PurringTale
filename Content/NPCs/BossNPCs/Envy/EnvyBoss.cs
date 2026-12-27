@@ -37,8 +37,8 @@ namespace PurringTale.Content.NPCs.BossNPCs.Envy
 
             public override void SetDefaults()
             {
-                NPC.width = 58;
-                NPC.height = 40;
+                NPC.width = 116;
+                NPC.height = 80;
                 NPC.damage = 15;
                 NPC.defense = 6;
                 NPC.lifeMax = 1500;

@@ -25,7 +25,8 @@ namespace PurringTale.Content.NPCs.BossNPCs.Envy.Projectiles
         public override void AI()
         {
             NPC boss = Main.npc[(int)Projectile.ai[0]];
-            if (!boss.active || boss.type != ModContent.NPCType<NPCs.BossNPCs.Envy.EnvyBoss>())
+            if (!boss.active || (boss.type != ModContent.NPCType<NPCs.BossNPCs.Envy.EnvyBoss>()
+            && boss.type != ModContent.NPCType<NPCs.BossNPCs.Greed.GreedBoss>()))
             {
                 Projectile.Kill();
                 return;

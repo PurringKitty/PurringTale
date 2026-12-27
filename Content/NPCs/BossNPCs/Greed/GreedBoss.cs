@@ -1,124 +1,26 @@
 ﻿using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using PurringTale.Common.Systems;
 using PurringTale.Content.Items.Consumables.Bags;
 using PurringTale.Content.Items.MobLoot;
 using PurringTale.Content.Items.Placeables.Furniture.Relics;
 using PurringTale.Content.Items.Placeables.Furniture.Trophies;
+using PurringTale.Content.NPCs.BossNPCs.Envy.Projectiles;
 using PurringTale.Content.NPCs.BossNPCs.Greed.Projectiles;
-using System;
-using System.Collections.Generic;
 using System.IO;
 using Terraria;
 using Terraria.Audio;
-using Terraria.DataStructures;
-using Terraria.GameContent;
+using Terraria.Chat;
 using Terraria.GameContent.Bestiary;
 using Terraria.GameContent.ItemDropRules;
 using Terraria.ID;
+using Terraria.Localization;
 using Terraria.ModLoader;
 
 namespace PurringTale.Content.NPCs.BossNPCs.Greed
 {
-    public enum GreedAttackType
-    {
-        CoinBarrage,
-        TreasureShower,
-        GoldenDash,
-        GreedSpiral,
-        TreasureOrbit,
-        GoldStorm,
-        RichesRain,
-        MoneyWhirlwind,
-        Beam,
-        CoinBomb
-    }
-
     [AutoloadBossHead]
     public class GreedBoss : ModNPC
     {
-        private enum ActionState
-        {
-            Spawn,
-            Hovering,
-            Attack,
-            Circling,
-            Retreating
-        }
-
-        private uint StateData
-        {
-            get => BitConverter.SingleToUInt32Bits(NPC.ai[1]);
-            set => NPC.ai[1] = BitConverter.ToSingle(BitConverter.GetBytes(value), 0);
-        }
-
-        private ActionState AIState
-        {
-            get => (ActionState)StateData;
-            set => StateData = (uint)value;
-        }
-
-        private uint AttackData
-        {
-            get => BitConverter.SingleToUInt32Bits(NPC.ai[2]);
-            set => NPC.ai[2] = BitConverter.ToSingle(BitConverter.GetBytes(value), 0);
-        }
-
-        private GreedAttackType CurrentAttack
-        {
-            get => (GreedAttackType)AttackData;
-            set => AttackData = (uint)value;
-        }
-
-        private ref float timer => ref NPC.ai[0];
-        private ref float attackCounter => ref NPC.ai[3];
-        private ref float chatTimer => ref NPC.localAI[0];
-        private ref float movementTimer => ref NPC.localAI[1];
-        private ref float phase => ref NPC.localAI[2];
-
-        private Vector2 hoverTarget;
-        private Vector2 circleCenter;
-        private float circleAngle = 0f;
-        private bool isCirclingClockwise = true;
-
-        private Vector2 targetVelocity;
-        private Vector2 smoothPosition;
-
-        private List<string> greedQuotes = new List<string> // Add more shit talking here if u want
-        {
-            "You can't afford to fight me!",
-            "Special offer on dirt - only 99 gold per block!",
-            "My wealth knows no bounds!",
-            "Gold, gold, GOLD! I need more!",
-            "My shop has the finest wares!",
-            "Money makes the world go round!",
-            "I'll make you pay... literally!"
-        };
-
-        private int lastQuoteIndex = -1;
-
-        public override void SendExtraAI(BinaryWriter writer)
-        {
-            writer.Write(lastQuoteIndex);
-            writer.WriteVector2(hoverTarget);
-            writer.WriteVector2(circleCenter);
-            writer.Write(circleAngle);
-            writer.Write(isCirclingClockwise);
-            writer.WriteVector2(targetVelocity);
-            writer.WriteVector2(smoothPosition);
-        }
-
-        public override void ReceiveExtraAI(BinaryReader reader)
-        {
-            lastQuoteIndex = reader.ReadInt32();
-            hoverTarget = reader.ReadVector2();
-            circleCenter = reader.ReadVector2();
-            circleAngle = reader.ReadSingle();
-            isCirclingClockwise = reader.ReadBoolean();
-            targetVelocity = reader.ReadVector2();
-            smoothPosition = reader.ReadVector2();
-        }
-
         public override void SetStaticDefaults()
         {
             Main.npcFrameCount[Type] = 6;
@@ -140,11 +42,11 @@ namespace PurringTale.Content.NPCs.BossNPCs.Greed
         public override void SetDefaults()
         {
             NPC.aiStyle = -1;
-            NPC.width = 80;
-            NPC.height = 90;
-            NPC.damage = 20;
-            NPC.defense = 15;
-            NPC.lifeMax = 2560;
+            NPC.width = 182;
+            NPC.height = 176;
+            NPC.damage = 22;
+            NPC.defense = 10;
+            NPC.lifeMax = 5000;
             NPC.HitSound = SoundID.NPCHit1;
             NPC.DeathSound = SoundID.NPCDeath6;
             NPC.knockBackResist = 0f;
@@ -170,932 +72,354 @@ namespace PurringTale.Content.NPCs.BossNPCs.Greed
             });
         }
 
-        public override void OnSpawn(IEntitySource source)
+        public override void ApplyDifficultyAndPlayerScaling(int numPlayers, float balance, float bossAdjustment)
         {
-            AIState = ActionState.Spawn;
-            timer = 0;
-            attackCounter = 0;
-            chatTimer = 0;
-            movementTimer = 0;
-            lastQuoteIndex = -1;
-
-            if (NPC.target < 0 || NPC.target == 255 || Main.player[NPC.target].dead || !Main.player[NPC.target].active)
-            {
-                NPC.TargetClosest();
-            }
-
-            Player player = Main.player[NPC.target];
-            hoverTarget = player.Center + new Vector2(0, -200);
-            circleCenter = player.Center;
-            targetVelocity = Vector2.Zero;
-            smoothPosition = NPC.Center;
-
-            SayGreedQuote();
+            NPC.lifeMax = (int)(NPC.lifeMax * balance * bossAdjustment);
         }
-
-        private void SayGreedQuote()
-        {
-            if (Main.netMode == NetmodeID.MultiplayerClient) return;
-
-            List<int> availableQuotes = new List<int>();
-            for (int i = 0; i < greedQuotes.Count; i++)
-            {
-                if (i != lastQuoteIndex)
-                    availableQuotes.Add(i);
-            }
-
-            if (availableQuotes.Count > 0)
-            {
-                int selectedIndex = availableQuotes[Main.rand.Next(availableQuotes.Count)];
-                lastQuoteIndex = selectedIndex;
-
-                Main.NewText($"{greedQuotes[selectedIndex]}", Color.Gold);
-
-                if (Main.netMode == NetmodeID.Server)
-                {
-                    NetMessage.SendData(MessageID.SyncNPC, number: NPC.whoAmI);
-                }
-            }
-        }
-        private void SmoothMoveTowards(Vector2 targetPosition, float speed, float acceleration = 0.08f)
-        {
-            Vector2 direction = (targetPosition - NPC.Center).SafeNormalize(Vector2.Zero);
-            targetVelocity = direction * speed;
-
-            NPC.velocity = Vector2.Lerp(NPC.velocity, targetVelocity, acceleration);
-
-            if (NPC.velocity.Length() > speed * 1.2f)
-            {
-                NPC.velocity = Vector2.Normalize(NPC.velocity) * speed * 1.2f;
-            }
-        }
-
-        public override void AI()
-        {
-            if (NPC.target < 0 || NPC.target == 255 || Main.player[NPC.target].dead || !Main.player[NPC.target].active)
-            {
-                NPC.TargetClosest();
-            }
-
-            Player player = Main.player[NPC.target];
-
-            if (player.dead)
-            {
-                NPC.velocity.Y -= 0.04f;
-                NPC.EncourageDespawn(10);
-                return;
-            }
-
-            chatTimer++;
-            if (chatTimer >= 480)
-            {
-                SayGreedQuote();
-                chatTimer = 0;
-            }
-
-            NPC.spriteDirection = NPC.direction = (player.Center.X > NPC.Center.X) ? 1 : -1;
-
-            if (NPC.life <= NPC.lifeMax * 0.6f && phase == 0)
-            {
-                phase = 1;
-                Main.NewText("You're hurting my PROFITS!", Color.Red);
-                SoundEngine.PlaySound(SoundID.Roar, NPC.Center);
-            }
-            else if (NPC.life <= NPC.lifeMax * 0.25f && phase == 1)
-            {
-                phase = 2;
-                Main.NewText("MY TREASURE! I'LL BURY YOU IN GOLD!", Color.DarkRed);
-                SoundEngine.PlaySound(SoundID.DD2_BetsyScream, NPC.Center);
-            }
-
-            ChooseAction(player);
-            timer++;
-            movementTimer++;
-        }
-
-        private void ChooseAction(Player player)
-        {
-            switch (AIState)
-            {
-                case ActionState.Spawn:
-                    SpawnBehavior(player);
-                    break;
-                case ActionState.Hovering:
-                    HoverBehavior(player);
-                    break;
-                case ActionState.Attack:
-                    ExecuteAttack(player);
-                    break;
-                case ActionState.Circling:
-                    CircleBehavior(player);
-                    break;
-                case ActionState.Retreating:
-                    RetreatBehavior(player);
-                    break;
-            }
-        }
-
-        private void SpawnBehavior(Player player)
-        {
-            Vector2 targetPos = player.Center + new Vector2(0, -250);
-            SmoothMoveTowards(targetPos, 6f, 0.05f);
-
-            if (timer < 120)
-            {
-                NPC.dontTakeDamage = true;
-
-                if (timer % 10 == 0)
-                {
-                    for (int i = 0; i < 8; i++)
-                    {
-                        Vector2 dustPos = NPC.Center + Main.rand.NextVector2Circular(80, 80);
-                        Dust dust = Dust.NewDustPerfect(dustPos, DustID.GoldCoin);
-                        dust.velocity = Vector2.Zero;
-                        dust.noGravity = true;
-                        dust.scale = 1.5f;
-                    }
-                }
-            }
-            else
-            {
-                NPC.dontTakeDamage = false;
-                AIState = ActionState.Hovering;
-                timer = 0;
-                hoverTarget = player.Center + new Vector2(Main.rand.Next(-300, 300), Main.rand.Next(-200, -100));
-            }
-        }
-
-        private void HoverBehavior(Player player)
-        {
-            float distance = Vector2.Distance(NPC.Center, hoverTarget);
-
-            if (distance > 60f)
-            {
-                SmoothMoveTowards(hoverTarget, 7f, 0.06f);
-            }
-            else
-            {
-                NPC.velocity *= 0.96f;
-                Vector2 floatOffset = new Vector2(
-                    (float)Math.Sin(movementTimer * 0.03f) * 2f,
-                    (float)Math.Cos(movementTimer * 0.025f) * 1.5f
-                );
-                NPC.velocity += floatOffset * 0.1f;
-
-                if (timer % 120 == 0)
-                {
-                    hoverTarget = player.Center + new Vector2(
-                        Main.rand.Next(-400, 400),
-                        Main.rand.Next(-250, -80)
-                    );
-                }
-            }
-
-            if (timer >= 60 + Main.rand.Next(60, 120))
-            {
-                ChooseNewAttack();
-                AIState = ActionState.Attack;
-                timer = 0;
-            }
-        }
-
-        private void CircleBehavior(Player player)
-        {
-            circleCenter = Vector2.Lerp(circleCenter, player.Center, 0.01f);
-
-            float radius = 250f + (float)Math.Sin(movementTimer * 0.02f) * 50f;
-            float speed = (isCirclingClockwise ? 0.035f : -0.035f) * (1f + phase * 0.3f);
-
-            circleAngle += speed;
-            Vector2 targetPos = circleCenter + Vector2.UnitX.RotatedBy(circleAngle) * radius;
-
-            SmoothMoveTowards(targetPos, 10f, 0.12f);
-
-            if (timer >= 180 + Main.rand.Next(60, 120))
-            {
-                AIState = ActionState.Hovering;
-                timer = 0;
-                isCirclingClockwise = !isCirclingClockwise;
-                hoverTarget = player.Center + new Vector2(Main.rand.Next(-300, 300), Main.rand.Next(-200, -100));
-            }
-        }
-
-        private void RetreatBehavior(Player player)
-        {
-            Vector2 retreatDirection = (NPC.Center - player.Center).SafeNormalize(Vector2.Zero);
-            Vector2 retreatTarget = player.Center + retreatDirection * 400f;
-
-            SmoothMoveTowards(retreatTarget, 12f, 0.15f);
-
-            if (timer >= 90)
-            {
-                AIState = ActionState.Hovering;
-                timer = 0;
-                hoverTarget = player.Center + new Vector2(Main.rand.Next(-300, 300), Main.rand.Next(-200, -100));
-            }
-        }
-
-        private void ChooseNewAttack()
-        {
-            GreedAttackType[] phase1Attacks = {
-                GreedAttackType.CoinBarrage,
-                GreedAttackType.TreasureShower,
-                GreedAttackType.GoldenDash,
-                GreedAttackType.TreasureOrbit,
-                GreedAttackType.CoinBomb
-            };
-
-            GreedAttackType[] phase2Attacks = {
-                GreedAttackType.CoinBarrage,
-                GreedAttackType.TreasureShower,
-                GreedAttackType.GoldenDash,
-                GreedAttackType.GreedSpiral,
-                GreedAttackType.GoldStorm,
-                GreedAttackType.RichesRain,
-                GreedAttackType.CoinBomb
-            };
-
-            GreedAttackType[] phase3Attacks = {
-                GreedAttackType.GoldenDash,
-                GreedAttackType.GreedSpiral,
-                GreedAttackType.GoldStorm,
-                GreedAttackType.RichesRain,
-                GreedAttackType.MoneyWhirlwind,
-                GreedAttackType.Beam,
-                GreedAttackType.CoinBomb
-            };
-
-            GreedAttackType[] availableAttacks = phase switch
-            {
-                0 => phase1Attacks,
-                1 => phase2Attacks,
-                _ => phase3Attacks
-            };
-
-            CurrentAttack = availableAttacks[Main.rand.Next(availableAttacks.Length)];
-            attackCounter++;
-        }
-
-        private void ExecuteAttack(Player player)
-        {
-            switch (CurrentAttack)
-            {
-                case GreedAttackType.CoinBarrage:
-                    CoinBarrageAttack(player);
-                    break;
-                case GreedAttackType.TreasureShower:
-                    TreasureShowerAttack(player);
-                    break;
-                case GreedAttackType.GoldenDash:
-                    GoldenDashAttack(player);
-                    break;
-                case GreedAttackType.GreedSpiral:
-                    GreedSpiralAttack(player);
-                    break;
-                case GreedAttackType.TreasureOrbit:
-                    TreasureOrbitAttack(player);
-                    break;
-                case GreedAttackType.GoldStorm:
-                    GoldStormAttack(player);
-                    break;
-                case GreedAttackType.RichesRain:
-                    RichesRainAttack(player);
-                    break;
-                case GreedAttackType.MoneyWhirlwind:
-                    MoneyWhirlwindAttack(player);
-                    break;
-                case GreedAttackType.Beam:
-                    BeamAttack(player);
-                    break;
-                case GreedAttackType.CoinBomb:
-                    CoinBombAttack(player);
-                    break;
-            }
-        }
-
-        private void CoinBarrageAttack(Player player)
-        {
-            Vector2 targetPos = player.Center + new Vector2(Main.rand.Next(-200, 200), -150);
-            SmoothMoveTowards(targetPos, 5f, 0.04f);
-
-            if (timer >= 20 && timer <= 100 && timer % (phase == 2 ? 4 : 6) == 0)
-            {
-                if (Main.netMode != NetmodeID.MultiplayerClient)
-                {
-                    Vector2 shootDirection = NPC.DirectionTo(player.Center);
-
-                    int coinCount = phase == 2 ? 5 : 3;
-                    for (int i = 0; i < coinCount; i++)
-                    {
-                        Vector2 velocity = shootDirection.RotatedBy(Main.rand.NextFloat(-0.4f, 0.4f)) * Main.rand.NextFloat(10f, 15f);
-
-                        Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, velocity,
-                            ModContent.ProjectileType<GreedCoin>(), 45, 3f);
-                    }
-                }
-
-                SoundEngine.PlaySound(SoundID.CoinPickup, NPC.Center);
-
-                for (int i = 0; i < 10; i++)
-                {
-                    Vector2 dustVel = NPC.DirectionTo(player.Center).RotatedBy(Main.rand.NextFloat(-0.5f, 0.5f)) * 4f;
-                    Dust dust = Dust.NewDustPerfect(NPC.Center, DustID.GoldCoin, dustVel);
-                    dust.noGravity = true;
-                    dust.scale = 1.3f;
-                }
-            }
-
-            if (timer >= 120)
-            {
-                AIState = ActionState.Circling;
-                timer = 0;
-                circleCenter = player.Center;
-            }
-        }
-
-        private void TreasureShowerAttack(Player player)
-        {
-            Vector2 targetPos = player.Center + new Vector2(0, -300);
-            SmoothMoveTowards(targetPos, 6f, 0.06f);
-
-            if (timer == 1)
-            {
-                Main.NewText(phase == 2 ? "I'll bury you in riches!" : "Taste my precious treasures!", Color.Gold);
-                SoundEngine.PlaySound(SoundID.Item37, NPC.Center);
-            }
-
-            if (timer >= 60 && timer <= 180 && timer % (phase == 2 ? 8 : 12) == 0)
-            {
-                if (Main.netMode != NetmodeID.MultiplayerClient)
-                {
-                    int treasureCount = phase == 2 ? 6 : 4;
-                    for (int i = 0; i < treasureCount; i++)
-                    {
-                        Vector2 spawnPos = player.Center + new Vector2(Main.rand.NextFloat(-500f, 500f), -700f);
-                        Vector2 velocity = Vector2.UnitY * Main.rand.NextFloat(10f, 15f);
-
-                        Projectile.NewProjectile(NPC.GetSource_FromAI(), spawnPos, velocity,
-                            ModContent.ProjectileType<GreedTreasure>(), 50, 4f);
-                    }
-                }
-
-                SoundEngine.PlaySound(SoundID.Item37, NPC.Center);
-            }
-
-            if (timer >= 220)
-            {
-                AIState = ActionState.Hovering;
-                timer = 0;
-                hoverTarget = player.Center + new Vector2(Main.rand.Next(-300, 300), Main.rand.Next(-200, -100));
-            }
-        }
-
-        private void GoldenDashAttack(Player player)
-        {
-            if (timer <= 45)
-            {
-                Vector2 chargePos = player.Center + (player.Center - NPC.Center).SafeNormalize(Vector2.Zero) * 400f;
-                SmoothMoveTowards(chargePos, 5f, 0.08f);
-
-                if (timer % 8 == 0)
-                {
-                    for (int i = 0; i < 12; i++)
-                    {
-                        Vector2 dustPos = NPC.Center + Main.rand.NextVector2Circular(100, 100);
-                        Dust dust = Dust.NewDustPerfect(dustPos, DustID.GoldCoin);
-                        dust.velocity = (NPC.Center - dustPos) * 0.15f;
-                        dust.noGravity = true;
-                        dust.scale = 1.5f;
-                    }
-                }
-            }
-            else if (timer == 46)
-            {
-                Vector2 dashDirection = NPC.DirectionTo(player.Center);
-                NPC.velocity = dashDirection * (phase == 2 ? 28f : 22f);
-                SoundEngine.PlaySound(SoundID.Item74, NPC.Center);
-                Main.NewText("GOLDEN RUSH!", Color.Yellow);
-            }
-            else if (timer > 46 && timer <= 80)
-            {
-                if (timer % 2 == 0 && Main.netMode != NetmodeID.MultiplayerClient)
-                {
-                    Vector2 velocity = Main.rand.NextVector2Circular(10f, 10f);
-                    Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, velocity,
-                        ModContent.ProjectileType<GreedCoin>(), 40, 2f);
-                }
-
-                for (int i = 0; i < 5; i++)
-                {
-                    Dust dust = Dust.NewDustDirect(NPC.position, NPC.width, NPC.height, DustID.GoldCoin);
-                    dust.velocity = -NPC.velocity * 0.4f;
-                    dust.noGravity = true;
-                    dust.scale = 2f;
-                }
-            }
-            else if (timer > 80)
-            {
-                NPC.velocity *= 0.92f;
-
-                if (timer >= 120)
-                {
-                    AIState = ActionState.Retreating;
-                    timer = 0;
-                }
-            }
-        }
-
-        private void GreedSpiralAttack(Player player)
-        {
-            Vector2 orbitCenter = player.Center;
-            float orbitRadius = 200f;
-            float orbitSpeed = 0.05f;
-            float orbitAngle = timer * orbitSpeed;
-
-            Vector2 targetPos = orbitCenter + Vector2.UnitX.RotatedBy(orbitAngle) * orbitRadius;
-            SmoothMoveTowards(targetPos, 8f, 0.12f);
-
-            if (timer >= 30 && timer <= 180 && timer % 5 == 0)
-            {
-                if (Main.netMode != NetmodeID.MultiplayerClient)
-                {
-                    float spiralAngle = (timer - 30) * 0.4f;
-                    Vector2 spiralDirection = Vector2.UnitX.RotatedBy(spiralAngle);
-                    Vector2 velocity = spiralDirection * (6f + (timer - 30) * 0.08f);
-
-                    int projectileType = (timer / 5) % 2 == 0
-                        ? ModContent.ProjectileType<GreedCoin>()
-                        : ModContent.ProjectileType<GreedTreasure>();
-
-                    Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, velocity,
-                        projectileType, 45, 3f);
-                }
-            }
-
-            if (timer >= 220)
-            {
-                AIState = ActionState.Hovering;
-                timer = 0;
-                hoverTarget = player.Center + new Vector2(Main.rand.Next(-300, 300), Main.rand.Next(-200, -100));
-            }
-        }
-
-        private void TreasureOrbitAttack(Player player)
-        {
-            Vector2 targetPos = player.Center + new Vector2(0, -180);
-            SmoothMoveTowards(targetPos, 5f, 0.06f);
-
-            if (timer >= 60 && timer <= 180 && timer % 15 == 0)
-            {
-                if (Main.netMode != NetmodeID.MultiplayerClient)
-                {
-                    for (int i = 0; i < 6; i++)
-                    {
-                        float angle = MathHelper.TwoPi / 6 * i + timer * 0.1f;
-                        Vector2 orbitVel = Vector2.UnitX.RotatedBy(angle) * 8f;
-
-                        Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, orbitVel,
-                            ModContent.ProjectileType<GreedTreasure>(), 40, 3f);
-                    }
-                }
-                SoundEngine.PlaySound(SoundID.CoinPickup, NPC.Center);
-                if (Main.rand.NextBool(2))
-                {
-                    SoundEngine.PlaySound(SoundID.Coins, NPC.Center);
-                }
-            }
-
-            if (timer >= 200)
-            {
-                AIState = ActionState.Circling;
-                timer = 0;
-                circleCenter = player.Center;
-            }
-        }
-
-        private void GoldStormAttack(Player player)
-        {
-            if (timer == 1)
-            {
-                Main.NewText("A STORM OF RICHES!", Color.Orange);
-                SoundEngine.PlaySound(SoundID.Item20, NPC.Center);
-            }
-
-            if (timer % 40 == 0)
-            {
-                hoverTarget = player.Center + new Vector2(Main.rand.Next(-350, 350), Main.rand.Next(-250, -100));
-            }
-
-            SmoothMoveTowards(hoverTarget, 10f, 0.15f);
-
-            if (timer >= 30 && timer <= 150 && timer % 3 == 0)
-            {
-                if (Main.netMode != NetmodeID.MultiplayerClient)
-                {
-                    Vector2 randomVel = Main.rand.NextVector2Unit() * Main.rand.NextFloat(8f, 15f);
-
-                    int projectileType = Main.rand.Next(3) switch
-                    {
-                        0 => ModContent.ProjectileType<GreedCoin>(),
-                        1 => ModContent.ProjectileType<GreedTreasure>(),
-                        _ => ModContent.ProjectileType<GreedCoin>()
-                    };
-
-                    Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, randomVel,
-                        projectileType, 35, 2f);
-                }
-
-                if (timer % 6 == 0)
-                {
-                    SoundEngine.PlaySound(SoundID.CoinPickup, NPC.Center);
-                }
-                else if (timer % 9 == 0)
-                {
-                    SoundEngine.PlaySound(SoundID.Coins, NPC.Center);
-                }
-            }
-
-            if (timer >= 180)
-            {
-                AIState = ActionState.Retreating;
-                timer = 0;
-            }
-        }
-
-        private void RichesRainAttack(Player player)
-        {
-            float figure8Time = timer * 0.04f;
-            Vector2 figure8Offset = new Vector2(
-                (float)Math.Sin(figure8Time) * 300f,
-                (float)Math.Sin(figure8Time * 2f) * 100f - 250f
-            );
-            Vector2 targetPos = player.Center + figure8Offset;
-
-            SmoothMoveTowards(targetPos, 8f, 0.08f);
-
-            if (timer == 1)
-            {
-                SoundEngine.PlaySound(SoundID.Item4, NPC.Center);
-                Main.NewText("Let it rain GOLD!", Color.Gold);
-            }
-
-            if (timer >= 60 && timer <= 240 && timer % 6 == 0)
-            {
-                if (Main.netMode != NetmodeID.MultiplayerClient)
-                {
-                    Vector2 spawnPos = NPC.Center + new Vector2(Main.rand.NextFloat(-100f, 100f), 50f);
-                    Vector2 velocity = Vector2.UnitY * Main.rand.NextFloat(8f, 12f);
-
-                    Projectile.NewProjectile(NPC.GetSource_FromAI(), spawnPos, velocity,
-                        Main.rand.NextBool() ? ModContent.ProjectileType<GreedCoin>() : ModContent.ProjectileType<GreedTreasure>(),
-                        40, 3f);
-                }
-
-                if (timer % 12 == 0)
-                {
-                    SoundEngine.PlaySound(SoundID.CoinPickup, NPC.Center);
-                }
-            }
-
-            if (timer >= 280)
-            {
-                AIState = ActionState.Hovering;
-                timer = 0;
-                hoverTarget = player.Center + new Vector2(Main.rand.Next(-300, 300), Main.rand.Next(-200, -100));
-            }
-        }
-
-        private void MoneyWhirlwindAttack(Player player)
-        {
-            Vector2 spinCenter = player.Center;
-            float spinRadius = 180f + (float)Math.Sin(timer * 0.08f) * 50f;
-            float spinSpeed = 0.12f;
-
-            Vector2 targetPos = spinCenter + Vector2.UnitX.RotatedBy(timer * spinSpeed) * spinRadius;
-            SmoothMoveTowards(targetPos, 12f, 0.25f);
-
-            if (timer >= 30 && timer <= 150 && timer % 4 == 0)
-            {
-                if (Main.netMode != NetmodeID.MultiplayerClient)
-                {
-                    Vector2 whirlVel = NPC.velocity.RotatedBy(MathHelper.PiOver2) * 0.8f;
-
-                    Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, whirlVel,
-                        ModContent.ProjectileType<GreedCoin>(), 45, 4f);
-                }
-            }
-
-            if (timer >= 180)
-            {
-                AIState = ActionState.Retreating;
-                timer = 0;
-            }
-        }
-
-        private void BeamAttack(Player player)
-        {
-            if (timer <= 90)
-            {
-                Vector2 idealPos = player.Center + (player.velocity * 30f) +
-                                  (NPC.Center - player.Center).SafeNormalize(Vector2.Zero) * 400f;
-
-                idealPos.Y -= 50f;
-
-                SmoothMoveTowards(idealPos, 6f * (1f + timer / 180f), 0.08f);
-
-                if (timer >= 30)
-                {
-                    float chargeIntensity = (timer - 30f) / 60f;
-
-                    if (timer % (int)MathHelper.Max(1, 8 - chargeIntensity * 6) == 0)
-                    {
-                        for (int i = 0; i < 3; i++)
-                        {
-                            Vector2 dustPos = NPC.Center + Main.rand.NextVector2Circular(80f * chargeIntensity, 80f * chargeIntensity);
-                            Vector2 dustVel = (NPC.Center - dustPos) * 0.1f;
-
-                            Dust dust = Dust.NewDustPerfect(dustPos, DustID.GoldFlame, dustVel);
-                            dust.noGravity = true;
-                            dust.scale = 1.5f * chargeIntensity;
-                            dust.color = Color.Lerp(Color.Gold, Color.Orange, chargeIntensity);
-                        }
-                    }
-
-                    if (timer % 10 == 0 && chargeIntensity > 0.5f)
-                    {
-                        foreach (Player p in Main.player)
-                        {
-                            if (p.active && !p.dead)
-                            {
-                                p.GetModPlayer<ScreenShakePlayer>().AddScreenShake((int)(15 * chargeIntensity), 3f * chargeIntensity);
-                            }
-                        }
-                    }
-                }
-
-                if (timer == 45)
-                {
-                    Main.NewText("FEEL THE WEIGHT OF MY WEALTH!", Color.Orange);
-                    SoundEngine.PlaySound(SoundID.DD2_EtherianPortalSpawnEnemy, NPC.Center);
-                }
-
-                if (timer == 75)
-                {
-                    SoundEngine.PlaySound(SoundID.DD2_BetsyWindAttack, NPC.Center);
-                }
-            }
-            else if (timer <= 170)
-            {
-                NPC.velocity *= 0.95f;
-
-                int beamTimer = (int)(timer - 90);
-                float beamProgress = beamTimer / 80f;
-
-                if (beamTimer == 1)
-                {
-                    SoundEngine.PlaySound(SoundID.DD2_BetsyFireballShot, NPC.Center);
-
-                    ModContent.GetInstance<MCameraModifiers>().Shake(NPC.Center, 20f, 25);
-
-                    for (int i = 0; i < 20; i++)
-                    {
-                        Vector2 vel = NPC.DirectionTo(player.Center).RotatedBy(Main.rand.NextFloat(-0.3f, 0.3f)) * Main.rand.NextFloat(8f, 15f);
-                        Dust dust = Dust.NewDustPerfect(NPC.Center, DustID.GoldFlame, vel);
-                        dust.noGravity = true;
-                        dust.scale = 2f;
-                        dust.color = Color.Gold;
-                    }
-                }
-
-                if (beamTimer >= 5 && beamTimer <= 75)
-                {
-                    if (Main.netMode != NetmodeID.MultiplayerClient)
-                    {
-                        Vector2 baseDirection = NPC.DirectionTo(player.Center + player.velocity * 20f);
-
-                        int projectileCount = phase >= 2 ? 4 : 3;
-                        float spreadAngle = 0.3f * (1f + phase * 0.3f);
-
-                        if (beamTimer % (phase >= 2 ? 4 : 6) == 0)
-                        {
-                            for (int i = 0; i < projectileCount; i++)
-                            {
-                                float angle = -spreadAngle / 2f + (spreadAngle / (projectileCount - 1)) * i;
-                                Vector2 velocity = baseDirection.RotatedBy(angle) * (14f + i * 1.5f);
-
-                                int projectileType = (beamTimer / 6) % 3 == 0
-                                    ? ModContent.ProjectileType<GreedTreasure>()
-                                    : ModContent.ProjectileType<GreedCoin>();
-
-                                Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, velocity,
-                                    projectileType, 55 + (int)(phase * 10), 5f);
-                            }
-
-                            if (beamTimer % 12 == 0)
-                            {
-                                SoundEngine.PlaySound(SoundID.Item14, NPC.Center);
-                            }
-                            else if (beamTimer % 18 == 0)
-                            {
-                                SoundEngine.PlaySound(SoundID.CoinPickup, NPC.Center);
-                            }
-                        }
-
-                        if (beamTimer == 25 || beamTimer == 50)
-                        {
-                            for (int i = 0; i < 8; i++)
-                            {
-                                float burstAngle = MathHelper.TwoPi / 8 * i;
-                                Vector2 burstVel = baseDirection.RotatedBy(burstAngle * 0.6f) * Main.rand.NextFloat(10f, 16f);
-
-                                Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, burstVel,
-                                    ModContent.ProjectileType<GreedTreasure>(), 60, 6f);
-                            }
-
-                            SoundEngine.PlaySound(SoundID.Item62, NPC.Center);
-
-                            ModContent.GetInstance<MCameraModifiers>().Shake(NPC.Center, 12f, 15);
-                        }
-                    }
-
-                    if (beamTimer % 2 == 0)
-                    {
-                        for (int i = 0; i < 8; i++)
-                        {
-                            Vector2 muzzlePos = NPC.Center + NPC.DirectionTo(player.Center) * 40f;
-                            Vector2 dustVel = NPC.DirectionTo(player.Center).RotatedBy(Main.rand.NextFloat(-0.5f, 0.5f)) * Main.rand.NextFloat(3f, 8f);
-
-                            Dust dust = Dust.NewDustPerfect(muzzlePos, DustID.GoldFlame, dustVel);
-                            dust.noGravity = true;
-                            dust.scale = 1.8f;
-                            dust.color = Color.Lerp(Color.Gold, Color.OrangeRed, beamProgress);
-                        }
-
-                        if (beamTimer % 6 == 0)
-                        {
-                            foreach (Player p in Main.player)
-                            {
-                                if (p.active && !p.dead)
-                                {
-                                    p.GetModPlayer<ScreenShakePlayer>().AddScreenShake(10, 1.5f);
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if (beamTimer == 76)
-                {
-                    SoundEngine.PlaySound(SoundID.DD2_ExplosiveTrapExplode, NPC.Center);
-
-                    ModContent.GetInstance<MCameraModifiers>().Shake(NPC.Center, 15f, 20);
-
-                    for (int i = 0; i < 25; i++)
-                    {
-                        Vector2 vel = Main.rand.NextVector2Unit() * Main.rand.NextFloat(5f, 12f);
-                        Dust dust = Dust.NewDustPerfect(NPC.Center, DustID.GoldCoin, vel);
-                        dust.noGravity = true;
-                        dust.scale = 2.5f;
-                    }
-                }
-            }
-            else
-            {
-                NPC.velocity *= 0.96f;
-                Vector2 recoveryFloat = new Vector2(
-                    (float)Math.Sin(timer * 0.02f) * 1.5f,
-                    (float)Math.Cos(timer * 0.025f) * 1f
-                );
-                NPC.velocity += recoveryFloat * 0.1f;
-
-                if (timer % 15 == 0 && timer < 200)
-                {
-                    Dust dust = Dust.NewDustPerfect(NPC.Center + Main.rand.NextVector2Circular(50, 50),
-                        DustID.GoldCoin, Vector2.Zero);
-                    dust.noGravity = true;
-                    dust.scale = 1.2f;
-                }
-
-                if (timer >= 190)
-                {
-                    AIState = ActionState.Circling;
-                    timer = 0;
-                    circleCenter = player.Center;
-
-                    if (Main.rand.NextBool(3))
-                    {
-                        Main.NewText("That's the price of greed!", Color.Gold);
-                    }
-                }
-            }
-        }
-
-        private void CoinBombAttack(Player player)
-        {
-            Vector2 targetPos = player.Center + new Vector2(0, -120);
-
-            if (timer <= 60)
-            {
-                SmoothMoveTowards(targetPos, 6f, 0.12f);
-            }
-            else if (timer == 61)
-            {
-                NPC.velocity = Vector2.Zero;
-                Main.NewText("EXPLOSIVE SAVINGS!", Color.Red);
-                SoundEngine.PlaySound(SoundID.Item62, NPC.Center);
-
-                if (Main.netMode != NetmodeID.MultiplayerClient)
-                {
-                    for (int i = 0; i < 20; i++)
-                    {
-                        float angle = MathHelper.TwoPi / 20 * i;
-                        Vector2 velocity = Vector2.UnitX.RotatedBy(angle) * Main.rand.NextFloat(8f, 16f);
-
-                        Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, velocity,
-                            ModContent.ProjectileType<GreedCoin>(), 50, 6f);
-                    }
-                }
-
-                for (int i = 0; i < 30; i++)
-                {
-                    Vector2 dustVel = Main.rand.NextVector2Unit() * Main.rand.NextFloat(5f, 15f);
-                    Dust dust = Dust.NewDustPerfect(NPC.Center, DustID.GoldCoin, dustVel);
-                    dust.noGravity = true;
-                    dust.scale = 2f;
-                }
-            }
-            else if (timer > 61)
-            {
-                NPC.velocity *= 0.95f;
-
-                if (timer >= 120)
-                {
-                    AIState = ActionState.Retreating;
-                    timer = 0;
-                }
-            }
-        }
-
         public override void FindFrame(int frameHeight)
         {
-            int frameSpeed = NPC.velocity.Length() > 5f ? 8 : 12;
-            NPC.frameCounter += 1f;
+            NPC.frameCounter++;
 
-            if (NPC.frameCounter >= frameSpeed)
+            if (NPC.frameCounter >= 8) // ticks per frame; lower = faster
             {
                 NPC.frameCounter = 0;
                 NPC.frame.Y += frameHeight;
 
                 if (NPC.frame.Y >= frameHeight * Main.npcFrameCount[Type])
-                {
                     NPC.frame.Y = 0;
+            }
+        }
+        private bool hasSaw, hasFire;
+        private int passiveTimer;
+
+        private bool GivePassive()
+        {
+            if (hasSaw && hasFire) return false; // already has both
+
+            if (!hasSaw && (hasFire || Main.rand.NextBool()))
+            {
+                hasSaw = true;
+                Announce("Avaritia won Invidia's arm?????");
+            }
+            else
+            {
+                hasFire = true;
+                Announce("Avaritia won Invidia's cursed flames!");
+            }
+            return true;
+        }
+
+        private void UsePassives(Player player)
+        {
+            if (Main.netMode == NetmodeID.MultiplayerClient) return;
+            passiveTimer++;
+
+            if (hasSaw && passiveTimer % 360 == 0) // every 6 seconds
+                Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, Vector2.Zero,
+                    ModContent.ProjectileType<ArmSaw>(), 10, 2f, Main.myPlayer,
+                    NPC.whoAmI, Main.rand.NextBool() ? 1 : -1);
+
+            if (hasFire && passiveTimer % 300 == 180) // every 5 seconds
+                Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center,
+                    NPC.DirectionTo(player.Center) * 7f,
+                    ProjectileID.CursedFlameHostile, 10, 1f, Main.myPlayer);
+        }
+        public override void AI()
+        {
+            if (NPC.ai[0] == 0) NPC.TargetClosest();
+            Player player = Main.player[NPC.target];
+
+            if (!player.active || player.dead)
+            {
+                NPC.TargetClosest();
+                NPC.velocity.Y -= 0.2f;
+                NPC.EncourageDespawn(10);
+                return;
+            }
+
+            if (Restless(player)) return;
+            NPC.direction = player.Center.X > NPC.Center.X ? 1 : -1;
+            NPC.spriteDirection = NPC.direction;
+            NPC.ai[0]++; // timer
+            int attack = (int)NPC.ai[1]; // 0 toss, 1 slam, 2 rain, 3 ring
+
+            if (attack == 1) // slam
+            {
+                if (NPC.ai[0] < 60) Hover(player, 220);
+                else if (NPC.ai[0] < 90)
+                    NPC.velocity = new Vector2(NPC.ai[0] % 4 < 2 ? 3 : -3, -1);
+                else if (NPC.ai[0] < 150) Slam(player);
+                else
+                {
+                    if (NPC.ai[0] > 201 || NPC.ai[0] < 200) NPC.velocity = Vector2.Zero;
+                    if (NPC.ai[0] >= 260) NextAttack();
                 }
+            }
+            else if (attack == 2) // coin rain
+            {
+                Hover(player, 350);
+
+                if (NPC.ai[0] < 150 && NPC.ai[0] % 8 == 0)
+                {
+                    SoundEngine.PlaySound(SoundID.CoinPickup, player.Center);
+                    Coin(new Vector2(0, 7),
+                        player.Center + new Vector2(Main.rand.Next(-500, 501), -450));
+                }
+                if (NPC.ai[0] >= 180) NextAttack();
+            }
+            else if (attack == 3) // coin ring
+            {
+                Hover(player, 350);
+
+                if (NPC.ai[0] == 30)
+                {
+                    SoundEngine.PlaySound(SoundID.Coins, player.Center);
+                    int gap = Main.rand.Next(24);
+
+                    for (int i = 0; i < 24; i++)
+                    {
+                        if ((i - gap + 24) % 24 < 4) continue;
+                        Vector2 direction = Vector2.UnitX.RotatedBy(MathHelper.TwoPi * i / 24);
+                        Coin(direction * -3f, player.Center + direction * 300f);
+                    }
+                }
+                if (NPC.ai[0] >= 150) NextAttack();
+            }
+            else if (attack == 4) // gold rush
+            {
+                GoldRush(player);
+            }
+            else // coin toss
+            {
+                Hover(player, 220);
+                int rate = boostTime > 0 && boostType == 2 ? 30
+                    : NPC.life <= NPC.lifeMax / 2 ? 45 : 60;
+
+                if (NPC.ai[0] < 180 && NPC.ai[0] % rate == 0)
+                {
+                    SoundEngine.PlaySound(SoundID.CoinPickup, NPC.Center);
+                    for (int i = -2; i <= 2; i++)
+                        Coin(NPC.DirectionTo(player.Center).RotatedBy(i * 0.2f) * 7f);
+                }
+                if (NPC.ai[0] >= 210) NextAttack();
             }
         }
 
-        public override bool PreDraw(SpriteBatch spriteBatch, Vector2 screenPos, Color drawColor)
+        private void Hover(Player player, float height)
         {
-            Texture2D texture = TextureAssets.Npc[Type].Value;
-            Vector2 drawPosition = NPC.Center - screenPos;
-            Rectangle sourceRectangle = NPC.frame;
-            Vector2 origin = sourceRectangle.Size() / 2f;
-            SpriteEffects effects = NPC.spriteDirection == 1 ? SpriteEffects.None : SpriteEffects.FlipHorizontally;
+            Vector2 desired = (player.Center + new Vector2(0, -height) - NPC.Center) / 25f;
+            NPC.velocity = Vector2.Lerp(NPC.velocity, desired, 0.08f);
+        }
 
-            if (NPC.velocity.Length() > 6f)
+        private void Slam(Player player)
+        {
+            NPC.velocity = new Vector2(0, 14);
+            bool landed = false;
+
+            if (NPC.Bottom.Y >= player.Top.Y)
             {
-                for (int i = 0; i < NPC.oldPos.Length; i++)
+                Vector2 allowed = Collision.TileCollision(NPC.position, NPC.velocity,
+                    NPC.width, NPC.height);
+                if (allowed.Y < NPC.velocity.Y)
                 {
-                    if (NPC.oldPos[i] == Vector2.Zero) continue;
-
-                    float alpha = (float)(NPC.oldPos.Length - i) / NPC.oldPos.Length * 0.5f;
-
-                    Vector2 trailDrawPos = NPC.oldPos[i] + NPC.Size / 2f - screenPos;
-                    Color trailColor = Color.Gold * alpha;
-
-                    spriteBatch.Draw(texture, trailDrawPos, sourceRectangle, trailColor,
-                        NPC.oldRot[i], origin, NPC.scale * (0.8f + alpha * 0.2f), effects, 0f);
+                    NPC.velocity = allowed;
+                    landed = true;
                 }
             }
 
-            Color glowColor = Color.Gold * (0.2f + phase * 0.1f);
-            for (int i = 0; i < 4; i++)
+            if (!landed && NPC.Center.Y <= player.Center.Y + 300) return;
+
+            SoundEngine.PlaySound(SoundID.Coins, NPC.Center);
+
+            if (landed)
+                for (int i = 0; i < 50; i++)
+                {
+                    Dust dust = Dust.NewDustDirect(
+                        new Vector2(NPC.position.X - 30, NPC.Bottom.Y + NPC.velocity.Y - 8),
+                        NPC.width + 60, 8, DustID.Smoke);
+                    dust.velocity = new Vector2(Main.rand.NextFloat(-5f, 5f),
+                        Main.rand.NextFloat(-3f, 0f));
+                    dust.scale = Main.rand.NextFloat(1.2f, 2.2f);
+                    dust.noGravity = true;
+                }
+
+            for (int i = 1; i <= 3; i++)
             {
-                Vector2 offset = Vector2.One.RotatedBy(MathHelper.PiOver2 * i) * (2f + phase);
-                spriteBatch.Draw(texture, drawPosition + offset, sourceRectangle, glowColor, NPC.rotation, origin, NPC.scale, effects, 0f);
+                Coin(new Vector2(i * 3, -2));
+                Coin(new Vector2(-i * 3, -2));
+            }
+            NPC.ai[0] = 200; // start resting
+            NPC.netUpdate = true;
+        }
+        private void GoldRush(Player player)
+        {
+            if (NPC.ai[0] > 390) // three charges done
+            {
+                NextAttack();
+                return;
             }
 
-            Color mainColor = phase switch
+            int pass = (int)(NPC.ai[0] - 1) / 130;
+            int t = (int)(NPC.ai[0] - 1) % 130;
+
+            if (NPC.ai[0] == 1) // start on whichever side Greed is already on
+                NPC.ai[2] = NPC.Center.X > player.Center.X ? 1 : -1;
+
+            float side = pass % 2 == 0 ? NPC.ai[2] : -NPC.ai[2];
+
+            if (t < 70) // line up beside the player
             {
-                0 => drawColor,
-                1 => Color.Lerp(drawColor, Color.Orange, 0.3f),
-                _ => Color.Lerp(drawColor, Color.Red, 0.4f)
-            };
+                Vector2 target = player.Center + new Vector2(side * 500, 0);
+                NPC.velocity = Vector2.Lerp(NPC.velocity, (target - NPC.Center) / 10f, 0.15f);
+            }
+            else if (t < 85) // shake as a warning
+            {
+                NPC.velocity = new Vector2(0, t % 4 < 2 ? 4 : -4);
+            }
+            else // charge
+            {
+                if (t == 85)
+                {
+                    NPC.velocity = new Vector2(-side * 18f, 0);
+                    SoundEngine.PlaySound(SoundID.Roar, NPC.Center);
+                    NPC.netUpdate = true;
+                }
 
-            spriteBatch.Draw(texture, drawPosition, sourceRectangle, mainColor, NPC.rotation, origin, NPC.scale, effects, 0f);
+                for (int i = 0; i < 3; i++)
+                {
+                    Dust dust = Dust.NewDustDirect(NPC.position, NPC.width, NPC.height,
+                        DustID.GoldCoin);
+                    dust.velocity *= 0.3f;
+                    dust.scale = 1.6f;
+                    dust.noGravity = true;
+                }
+            }
+        }
+        private void NextAttack()
+        {
+            NPC.ai[0] = 0;
+            if (Main.netMode == NetmodeID.MultiplayerClient) return;
 
+            int next;
+            do next = Main.rand.Next(5);
+            while (next == (int)NPC.ai[1]);
+
+            NPC.ai[1] = next;
+            NPC.netUpdate = true;
+        }
+        private void Coin(Vector2 velocity, Vector2? from = null)
+        {
+            int damage = boostTime > 0 && boostType == 1 ? 15 : 10;
+            Vector2 spot = from ?? NPC.Center;
+
+            for (int i = 0; i < 6; i++)
+            {
+                Dust dust = Dust.NewDustDirect(spot - new Vector2(6, 6), 12, 12, DustID.GoldCoin);
+                dust.velocity *= 2f;
+                dust.scale = 1.3f;
+                dust.noGravity = true;
+            }
+            if (Main.netMode != NetmodeID.MultiplayerClient)
+                Projectile.NewProjectile(NPC.GetSource_FromAI(), from ?? NPC.Center, velocity,
+                    ModContent.ProjectileType<GreedCoin>(), damage, 1f, Main.myPlayer);
+        }
+        private Vector2 stage;
+        private int restlessTimer, boostType, boostTime;
+
+        private bool Restless(Player player)
+        {
+            if (stage == Vector2.Zero) stage = player.Center;
+
+            if (boostTime > 0) boostTime--;
+            NPC.damage = boostTime > 0 && boostType == 1 ? (int)(NPC.defDamage * 1.5f) : NPC.defDamage;
+            UsePassives(player);
+            if (NPC.life > NPC.lifeMax / 2) return false;
+
+            int type = ModContent.ProjectileType<PachinkoMachine>();
+            if (++restlessTimer >= 1800 && Main.netMode != NetmodeID.MultiplayerClient)
+            {
+                restlessTimer = 0;
+                Projectile.NewProjectile(NPC.GetSource_FromAI(), FindMachineSpot(player), Vector2.Zero,
+                    type, 0, 0f, Main.myPlayer);
+                Announce("The pachinko machine is spinning!");
+            }
+
+            foreach (Projectile machine in Main.ActiveProjectiles)
+            {
+                if (machine.type == type && machine.timeLeft < 720) // 3 second head start
+                {
+                    NPC.velocity = NPC.DirectionTo(machine.Center) * 4f;
+                    NPC.ai[0] = 1;
+                    return true; // skip normal attacks
+                }
+
+            }
             return false;
         }
+        private static Vector2 FindMachineSpot(Player player)
+        {
+            for (int attempt = 0; attempt < 40; attempt++)
+            {
+                // 10 to 35 tiles to the left or right
+                int offset = Main.rand.Next(10, 36) * (Main.rand.NextBool() ? 1 : -1);
+                int x = (int)(player.Center.X / 16) + offset;
+                int startY = (int)(player.Center.Y / 16) - 10;
 
+                for (int y = startY; y < startY + 60; y++)
+                {
+                    if (!WorldGen.InWorld(x, y, 10)) break;
+
+                    Tile tile = Main.tile[x, y];
+                    bool ground = tile.HasUnactuatedTile &&
+                        (Main.tileSolid[tile.TileType] || Main.tileSolidTop[tile.TileType]);
+
+                    Vector2 bottom = new Vector2(x * 16 + 8, y * 16);
+
+                    if (ground && !Collision.SolidCollision(bottom - new Vector2(24, 64), 48, 64))
+                        return bottom - new Vector2(0, 32);
+                }
+            }
+            return player.Center; // no floor found
+        }
+        public void Reward()
+        {
+            int roll = Main.rand.Next(4);
+            if (roll == 3 && GivePassive()) { }
+            else if (roll == 0 || roll == 3)
+            {
+                int heal = NPC.lifeMax / 10;
+                NPC.life = System.Math.Min(NPC.lifeMax, NPC.life + heal);
+                NPC.HealEffect(heal);
+                Announce("Avaritia wins a heal!");
+            }
+            else
+            {
+                boostType = roll;
+                boostTime = 1200; // 20 seconds
+                Announce(roll == 1 ? "Avaritia wins more damage!" : "Avaritia wins faster attacks!");
+            }
+            NPC.netUpdate = true;
+        }
+
+        public static void Announce(string text)
+        {
+            if (Main.netMode == NetmodeID.SinglePlayer)
+                Main.NewText(text, Color.Gold);
+            else if (Main.netMode == NetmodeID.Server)
+                ChatHelper.BroadcastChatMessage(NetworkText.FromLiteral(text), Color.Gold);
+        }
+
+        public override void SendExtraAI(BinaryWriter writer)
+        {
+            writer.Write(boostType);
+            writer.Write(boostTime);
+        }
+
+        public override void ReceiveExtraAI(BinaryReader reader)
+        {
+            boostType = reader.ReadInt32();
+            boostTime = reader.ReadInt32();
+        }
         public override void ModifyNPCLoot(NPCLoot npcLoot)
         {
             npcLoot.Add(ItemDropRule.Common(ModContent.ItemType<AvaritiaBossTrophy>(), 6, 1, 1));
@@ -1103,12 +427,54 @@ namespace PurringTale.Content.NPCs.BossNPCs.Greed
             npcLoot.Add(ItemDropRule.BossBag(ModContent.ItemType<GreedBossBag>()));
             npcLoot.Add(ItemDropRule.Common(ModContent.ItemType<CoreOfValhalla>(), 2, 10, 50));
         }
+        public long stolen; // in copper coins
 
         public override void OnKill()
         {
+            DropStolen(ItemID.PlatinumCoin, 1000000);
+            DropStolen(ItemID.GoldCoin, 10000);
+            DropStolen(ItemID.SilverCoin, 100);
+            DropStolen(ItemID.CopperCoin, 1);
+        }
+
+        private void DropStolen(int type, long worth)
+        {
+            int count = (int)(stolen / worth);
+            stolen %= worth;
+            int pile = System.Math.Max(1, count / 8); // split into several piles
+
+            while (count > 0)
+            {
+                int stack = System.Math.Min(pile, count);
+                count -= stack;
+
+                int i = Item.NewItem(NPC.GetSource_Death(), NPC.Hitbox, type, stack);
+                Main.item[i].velocity = new Vector2(Main.rand.NextFloat(-7f, 7f),
+                    Main.rand.NextFloat(-9f, -3f));
+
+                if (Main.netMode == NetmodeID.Server)
+                    NetMessage.SendData(MessageID.SyncItem, number: i);
+            }
+        }
+
+        public override void HitEffect(NPC.HitInfo hit)
+        {
+            if (NPC.life > 0 || Main.netMode == NetmodeID.Server) return;
+
+            SoundEngine.PlaySound(SoundID.Item14, NPC.Center); // boom
+            SoundEngine.PlaySound(SoundID.Coins, NPC.Center);
+
+            for (int i = 0; i < 120; i++)
+            {
+                int type = i % 2 == 0 ? DustID.GoldCoin : DustID.Smoke;
+                Dust dust = Dust.NewDustDirect(NPC.position, NPC.width, NPC.height, type);
+                dust.velocity = Main.rand.NextVector2Circular(10f, 10f);
+                dust.scale = 1.8f;
+            }
+
             NPC.SetEventFlagCleared(ref DownedBossSystem.downedGreed, -1);
 
-            Main.NewText("My... my precious... TREASURES!", Color.DarkGoldenrod);
+            Main.NewText("My... my precious... no....", Color.DarkGoldenrod);
 
             for (int i = 0; i < 50; i++)
             {

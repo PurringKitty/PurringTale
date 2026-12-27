@@ -1887,6 +1887,11 @@ Buffs: {
 		DisplayName: Death Mode Rage
 		Description: Mods.PurringTale.Buffs.DeathModeRage.Description
 	}
+
+	Jackpot: {
+		DisplayName: JACKPOT!!!
+		Description: OH YEAH! ENJOY 3x DAMAGE WINNER!
+	}
 }
 
 Projectiles: {
@@ -1997,6 +2002,7 @@ Projectiles: {
 	GreedCoin.DisplayName: Greed Coin
 	GreedTreasure.DisplayName: Greed Treasure
 	ArmSaw.DisplayName: Arm Saw
+	PachinkoMachine.DisplayName: Pachinko Machine
 }
 
 Biomes: {
