@@ -111,7 +111,7 @@ namespace PurringTale.Content.NPCs.BossNPCs.Sloth
         {
             bestiaryEntry.Info.AddRange(new List<IBestiaryInfoElement> {
                 new MoonLordPortraitBackgroundProviderBestiaryInfoElement(),
-                new FlavorTextBestiaryInfoElement("Acedia's head will come off in as a last measure in a fight it is very fucking gross - Rukuka")
+                new FlavorTextBestiaryInfoElement("Acedia's head will come off as a last resort in a fight, it is very gross in my opinion. - Rukuka")
             });
         }
 

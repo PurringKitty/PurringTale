@@ -89,7 +89,7 @@ namespace PurringTale.Common.Systems
             internalName = "Envy";
             weight = 0.9f;
             downed = () => DownedBossSystem.downedEnvy;
-            bossType = ModContent.NPCType<Content.NPCs.BossNPCs.Envy.EyeOfEnvyBody>();
+            bossType = ModContent.NPCType<Content.NPCs.BossNPCs.Envy.EnvyBoss>();
             collectibles = new List<int>()
             {
                 ModContent.ItemType<Envy>(),

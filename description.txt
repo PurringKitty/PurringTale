@@ -1,4 +1,4 @@
-PurringTale Is An Overhaul Mod
+PurringTale Is An Mod That Adds Onto Basegame, It CAN Run With Most Other Mods From What I Have Tested.
 
 Adds:
 - Bosses

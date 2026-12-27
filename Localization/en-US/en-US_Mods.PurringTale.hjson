@@ -1518,7 +1518,7 @@ NPCs: {
 		BossChecklistIntegration.SpawnInfo: Use the [c/B01014:gift] ([i:PurringTale/TopiumNecklace]) he gave you at start of your journey at an [c/B01014:Alter] and make the [i:PurringTale/StackOfTopiumBars] too [c/B01014:summon him].
 	}
 
-	EyeOfEnvyBody: {
+	EnvyBoss: {
 		DisplayName: Invidia, The Sin Of Envy
 		BossChecklistIntegration.SpawnInfo: Use A [i:PurringTale/BowlOfEnvy] At Night.
 	}
@@ -1996,6 +1996,7 @@ Projectiles: {
 	ThrownWeaponProjectile.DisplayName: Thrown Weapon Projectile
 	GreedCoin.DisplayName: Greed Coin
 	GreedTreasure.DisplayName: Greed Treasure
+	ArmSaw.DisplayName: Arm Saw
 }
 
 Biomes: {

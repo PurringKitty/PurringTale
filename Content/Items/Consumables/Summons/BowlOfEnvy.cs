@@ -39,7 +39,7 @@ namespace PurringTale.Content.Items.Consumables.Summons
 			// If you decide to use the below UseItem code, you have to include !NPC.AnyNPCs(id), as this is also the check the server does when receiving MessageID.SpawnBoss.
 			// If you want more constraints for the summon item, combine them as boolean expressions:
 			//    return !Main.dayTime && !NPC.AnyNPCs(ModContent.NPCType<MinionBossBody>()); would mean "not daytime and no MinionBossBody currently alive"
-			return !NPC.AnyNPCs(ModContent.NPCType<EyeOfEnvyBody>());
+			return !NPC.AnyNPCs(ModContent.NPCType<EnvyBoss>());
 		}
 
 		public override bool? UseItem(Player player) {
@@ -48,7 +48,7 @@ namespace PurringTale.Content.Items.Consumables.Summons
 				// (explicitly excluded serverside here)
 				SoundEngine.PlaySound(SoundID.Roar, player.position);
 
-				int type = ModContent.NPCType<EyeOfEnvyBody>();
+				int type = ModContent.NPCType<EnvyBoss>();
 
 				if (Main.netMode != NetmodeID.MultiplayerClient) {
 					// If the player is not in multiplayer, spawn directly

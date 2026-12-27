@@ -22,6 +22,7 @@
 	  <None Include="Content\what is this\.vs\PurringTail\v17\.suo" />
 	</ItemGroup>
 	<ItemGroup>
+	  <Folder Include="Assets\Sounds\" />
 	  <Folder Include="Common\Configs\" />
 	  <Folder Include="Content\Biomes\" />
 	  <Folder Include="Content\Items\Consumables\Food\" />

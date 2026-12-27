@@ -47,7 +47,7 @@ namespace PurringTale.Content.Items.Consumables.Bags
             itemLoot.Add(ItemDropRule.Common(ModContent.ItemType<BladeOfEnvy>(), 2, 0, 1));
             itemLoot.Add(ItemDropRule.Common(ModContent.ItemType<EnvyousBow>(), 2, 0, 1));
             itemLoot.Add(ItemDropRule.Common(ModContent.ItemType<WhipOfEnvy>(), 2, 0, 1));
-            itemLoot.Add(ItemDropRule.CoinsBasedOnNPCValue(ModContent.NPCType<EyeOfEnvyBody>()));
+            itemLoot.Add(ItemDropRule.CoinsBasedOnNPCValue(ModContent.NPCType<EnvyBoss>()));
         }
 	}
 }
